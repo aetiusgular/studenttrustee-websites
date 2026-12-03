@@ -378,14 +378,20 @@
     });
     return newest || man.generated_at;
   }
+  function hoursSince(iso) { return (Date.now() - Date.parse(iso)) / 36e5; }
+  // Two different problems, two different messages: the nightly job itself stopped (generated_at
+  // is old), or it still runs but no election source has succeeded since a date.
   function staleNotice(man) {
-    var at = man && electionsAge(man);
-    if (!at) return null;
-    var hours = (Date.now() - Date.parse(at)) / 36e5;
-    if (!(hours > STALE_HOURS)) return null;
-    return el("p", { class: "stale-all" }, el("strong", null, "Not refreshed since "), time(at, true), el("strong", null, "."),
-      " The nightly update has not run since then, so newer filings and dates are missing. Each state's page links its election office, which has the current version. ",
-      link(href(["sources"]), "Source status"));
+    if (!man || !man.generated_at) return null;
+    var tail = [" Each state's page links its election office, which has the current version. ", link(href(["sources"]), "Source status")];
+    if (hoursSince(man.generated_at) > STALE_HOURS) {
+      return el("p", { class: "stale-all" }, el("strong", null, "Not refreshed since "), time(man.generated_at, true), el("strong", null, "."),
+        " The nightly update has not run since then, so newer filings and dates are missing.", tail[0], tail[1]);
+    }
+    var at = electionsAge(man);
+    if (!at || !(hoursSince(at) > STALE_HOURS)) return null;
+    return el("p", { class: "stale-all" }, el("strong", null, "Election records last updated "), time(at, true), el("strong", null, "."),
+      " The nightly update still runs, but its election sources have not answered since then, so newer filings and dates may be missing.", tail[0], tail[1]);
   }
   function say(t) { status.textContent = t; }
   function navigate(url, opts) { history.pushState(null, "", url); return route(opts); }

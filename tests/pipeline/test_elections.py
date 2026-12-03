@@ -153,7 +153,7 @@ class Elections(unittest.TestCase):
         elections.main([])
         self.assertEqual(len(load(self.tmp, 'elections/us-tx/federal.json')['races'][0]['candidates']), 2)
 
-    def test_dead_state_sites_are_marked_partial(self):
+    def test_dead_state_sites_are_flagged_without_failing_the_source(self):
         from tools.legislation import elections
         os.environ.pop('LEGIS_NO_LINKCHECK')
         FakeHttp.sites_down = ('https://www.sos.ca.gov', 'https://www.sos.state.tx.us', 'https://sos.wyo.gov')
@@ -166,12 +166,11 @@ class Elections(unittest.TestCase):
         self.assertTrue(7 <= len(checked) <= 8)
         down = [s['code'] for s in checked if not s['site_reachable']]
         man = load(self.tmp, 'manifest.json')
-        if down:
-            self.assertEqual(man['sources']['election-sites']['status'], 'partial')
-            for st in down:
-                self.assertIn(st, man['sources']['election-sites']['error'])
-        else:
-            self.assertEqual(man['sources']['election-sites']['status'], 'ok')
+        # A dead link never makes the hand-checked file stale: the source still succeeds tonight.
+        self.assertEqual(man['sources']['election-sites']['status'], 'ok')
+        self.assertTrue(man['sources']['election-sites']['last_success_at'])
+        for st in down:
+            self.assertIn(st, man['sources']['election-sites']['note'])
         self.assertTrue(all(s['site_reachable'] for s in states.values() if not s['site_checked_at']))
         self.assertIs(elections.Http, FakeHttp)
 

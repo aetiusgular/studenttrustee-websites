@@ -286,10 +286,14 @@ def main(argv=None):
     old_states = {r['code']: r for r in ((writer.read_json('elections/states.json', {}) or {}).get('states') or [])}
     checked = check_sites(http, sites)
     dead = sorted(st for st, ok in checked.items() if not ok)
+    # The file was read in full, so the source succeeded. A state site that does not answer is a
+    # link problem, recorded per state (site_reachable) and listed on the Sources page. Marking the
+    # whole source partial kept the Elections banner saying "not refreshed" for weeks while every
+    # nightly run passed, because some state site refuses GitHub's runners most nights.
+    note = 'checked %s' % sites.get('checked')
     if dead:
-        manifest.partial(SID_SITES, 'not answering: ' + ', '.join(dead), note='checked %s' % sites.get('checked'))
-    else:
-        manifest.ok(SID_SITES, note='checked %s' % sites.get('checked'))
+        note += '; not answering at the last link check: ' + ', '.join(dead)
+    manifest.ok(SID_SITES, note=note)
 
     # 3. Federal candidates
     manifest.describe(SID_FEC, 'Federal Election Commission: registered candidates', 'https://api.open.fec.gov/developers/',

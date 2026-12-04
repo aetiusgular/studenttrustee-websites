@@ -1,0 +1,55 @@
+name: Elections check (twice a year)
+
+# The nightly refresh keeps the API-fed election records current. The state calendar, deadlines and
+# California ballot are entered by hand, and they go stale on a schedule no API covers: after each
+# general election, at the turn of every cycle, and whenever a state moves a date. Twice a year this
+# reads the published records and the hand-maintained files and opens an issue with a checklist of
+# what needs a person. GitHub emails the repository owner when the issue opens.
+#
+# Early January: odd-year elections and the new cycle's primary calendars are posted.
+# Early July: after most primaries, before the fall registration and mail-ballot deadlines.
+# 16:17 UTC is 08:17 Pacific in January and 09:17 in July (off the top of the hour, when GitHub
+# delays scheduled runs the most).
+#
+# Run it by hand from the Actions tab any time, for example after fixing the items it raised.
+
+on:
+  schedule:
+    - cron: "17 16 5 1,7 *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Check out the published records (data branch)
+        uses: actions/checkout@v4
+        with:
+          ref: data
+          path: studenttrustee/data/legislation
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Standard library only; no pip install needed.
+      - name: Check the election records
+        run: python3 -m tools.legislation.elections_audit --out "$RUNNER_TEMP/elections-check.md"
+
+      - name: Open an issue with the checklist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Elections check: $(date -u +'%B %Y')" \
+            --body-file "$RUNNER_TEMP/elections-check.md"

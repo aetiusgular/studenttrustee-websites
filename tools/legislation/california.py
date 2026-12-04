@@ -112,12 +112,37 @@ def download(http, url, dest):
     return r.headers.get('Last-Modified')
 
 
+def table_member(zf, name):
+    """The zip member holding a table: BILL_TBL.dat at the top, or in a folder, in any letter case."""
+    want = (name + '.dat').lower()
+    for member in zf.namelist():
+        if member.rsplit('/', 1)[-1].lower() == want:
+            return member
+    return None
+
+
 def read_table(zf, name):
-    fname = name + '.dat'
-    if fname not in zf.namelist():
+    member = table_member(zf, name)
+    if member is None:
         return []
-    with zf.open(fname) as fh:
+    with zf.open(member) as fh:
         return parse_dat(fh.read(), COLUMNS[name])
+
+
+def check_dump(zf, session, legislators, bills_raw):
+    """Refuse to publish a session with no legislators or no bills. A dump that is missing its
+    tables, or that no longer carries this session, must fail the source so last night's files
+    stay, not be written out as an empty Legislature. The message says which, for the log."""
+    if legislators and bills_raw:
+        return
+    names = zf.namelist()
+    missing = [t for t in ('LEGISLATOR_TBL', 'BILL_TBL') if table_member(zf, t) is None]
+    if missing:
+        raise RuntimeError('pubinfo dump has no %s (%d files, e.g. %s)'
+                           % (', '.join(missing), len(names), ', '.join(names[:8]) or 'none'))
+    seen = sorted({r['session_year'] for r in read_table(zf, 'LEGISLATOR_TBL')})
+    raise RuntimeError('pubinfo dump has %d legislators and %d bills for session %s; sessions in '
+                       'LEGISLATOR_TBL: %s' % (len(legislators), len(bills_raw), session, ', '.join(seen) or 'none'))
 
 
 def pt(dt_str):
@@ -175,6 +200,7 @@ def build(zf, session, manifest_note, today=None):
     today = today or date.today()
     legislators = [r for r in read_table(zf, 'LEGISLATOR_TBL') if r['session_year'] == session]
     bills_raw = [r for r in read_table(zf, 'BILL_TBL') if r['session_year'] == session]
+    check_dump(zf, session, legislators, bills_raw)
     versions = read_table(zf, 'BILL_VERSION_TBL')
     history = read_table(zf, 'BILL_HISTORY_TBL')
     summary = read_table(zf, 'BILL_SUMMARY_VOTE_TBL')

@@ -54,6 +54,38 @@ class Parsing(unittest.TestCase):
         self.assertEqual(body_of('CONFCM'), 'ca-legislature')
 
 
+class EmptyDump(unittest.TestCase):
+    """A dump without this session's legislators or bills must fail, not publish an empty Legislature."""
+
+    def zip_of(self, members):
+        path = os.path.join(tempfile.mkdtemp(), 'dump.zip')
+        with zipfile.ZipFile(SAMPLE) as src, zipfile.ZipFile(path, 'w') as dst:
+            for name, new_name in members(src.namelist()):
+                dst.writestr(new_name, src.read(name))
+        self.addCleanup(shutil.rmtree, os.path.dirname(path), True)
+        return path
+
+    def test_tables_in_a_folder_are_read(self):
+        from tools.legislation import california
+        path = self.zip_of(lambda names: [(n, 'pubinfo/' + n.lower()) for n in names])
+        with zipfile.ZipFile(path) as zf:
+            built = california.build(zf, '20252026', None, today=TODAY)
+        self.assertEqual(len(built['bills']), 8)
+
+    def test_missing_tables_fail_with_the_file_list(self):
+        from tools.legislation import california
+        path = self.zip_of(lambda names: [(n, n) for n in names if not n.startswith(('BILL_TBL', 'LEGISLATOR_TBL'))])
+        with zipfile.ZipFile(path) as zf:
+            with self.assertRaisesRegex(RuntimeError, 'no LEGISLATOR_TBL, BILL_TBL'):
+                california.build(zf, '20252026', None, today=TODAY)
+
+    def test_a_session_not_in_the_dump_fails_and_names_the_sessions_it_has(self):
+        from tools.legislation import california
+        with zipfile.ZipFile(SAMPLE) as zf:
+            with self.assertRaisesRegex(RuntimeError, 'session 20272028; sessions in LEGISLATOR_TBL: 20252026'):
+                california.build(zf, '20272028', None, today=TODAY)
+
+
 class Build(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

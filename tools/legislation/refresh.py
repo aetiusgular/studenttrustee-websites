@@ -10,8 +10,10 @@ manifest as an error, and does not stop the others. Yesterday's files for a
 failed source are left in place, so the site never loses data because a feed
 was down for a night.
 """
+import os
 import sys
 import traceback
+import uuid
 
 TARGETS = ['boundaries', 'geo', 'federal', 'california', 'counties', 'states', 'legistar', 'openstates', 'elections', 'sizes']
 
@@ -37,14 +39,23 @@ def main(argv=None):
         unknown = [a for a in argv if a not in TARGETS]
         if unknown:
             sys.exit('unknown target(s): %s (valid: %s)' % (', '.join(unknown), ', '.join(TARGETS)))
+    # Every target opens its own Manifest; the run id lets them keep last night's counts as the
+    # baseline for the shrink guard instead of the counts the target before them just saved.
+    own_run = 'LEGIS_RUN_ID' not in os.environ
+    if own_run:
+        os.environ['LEGIS_RUN_ID'] = uuid.uuid4().hex
     failures = []
-    for name in wanted:
-        print('== %s ==' % name, flush=True)
-        try:
-            run_target(name)
-        except Exception:
-            failures.append(name)
-            traceback.print_exc()
+    try:
+        for name in wanted:
+            print('== %s ==' % name, flush=True)
+            try:
+                run_target(name)
+            except Exception:
+                failures.append(name)
+                traceback.print_exc()
+    finally:
+        if own_run:
+            os.environ.pop('LEGIS_RUN_ID', None)
     if failures:
         print('targets with errors: %s' % ', '.join(failures))
         # Exit 0 on purpose: partial refreshes still get committed; the manifest carries the error state.

@@ -163,9 +163,20 @@ class Manifest:
             if isinstance(old, dict):
                 self.data['sources'] = old.get('sources', {}) or {}
                 self.data['counts'] = old.get('counts', {}) or {}
-                self.data['previous_counts'] = dict(old.get('counts', {}) or {})
                 self.data['count_scopes'] = dict(old.get('count_scopes', {}) or {})
-                self.data['previous_count_scopes'] = dict(old.get('count_scopes', {}) or {})
+                # The shrink guard compares tonight with last night. Every target opens its own
+                # Manifest, so within one refresh the file on disk already holds tonight's counts
+                # from the targets before it. Keep the counts the run started from: when the file
+                # was written by this run (same LEGIS_RUN_ID), its previous counts are last night's.
+                # Without this the guard compared tonight with tonight and never fired, and the
+                # California records fell from 5,065 bills to 0 in November unnoticed.
+                run = os.environ.get('LEGIS_RUN_ID')
+                if run and old.get('run_id') == run and 'previous_counts' in old:
+                    self.data['previous_counts'] = dict(old.get('previous_counts') or {})
+                    self.data['previous_count_scopes'] = dict(old.get('previous_count_scopes') or {})
+                else:
+                    self.data['previous_counts'] = dict(old.get('counts', {}) or {})
+                    self.data['previous_count_scopes'] = dict(old.get('count_scopes', {}) or {})
         except (FileNotFoundError, ValueError):
             pass
 
@@ -216,6 +227,8 @@ class Manifest:
 
     def save(self):
         self.data['generated_at'] = now_iso()
+        if os.environ.get('LEGIS_RUN_ID'):
+            self.data['run_id'] = os.environ['LEGIS_RUN_ID']
         os.makedirs(os.path.dirname(self.PATH), exist_ok=True)
         with open(self.PATH, 'w', encoding='utf-8', newline='\n') as fh:
             json.dump(self.data, fh, ensure_ascii=False, indent=1, sort_keys=True)
